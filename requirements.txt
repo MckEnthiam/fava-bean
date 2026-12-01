@@ -1,0 +1,3 @@
+google-genai
+python-dotenv
+# GTK4 + libadwaita viennent du système : sudo dnf install python3-gobject gtk4 libadwaita
