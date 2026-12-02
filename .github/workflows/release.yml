@@ -74,6 +74,8 @@ jobs:
             mingw-w64-ucrt-x86_64-python-requests
             mingw-w64-ucrt-x86_64-python-websockets
             mingw-w64-ucrt-x86_64-python-certifi
+            mingw-w64-ucrt-x86_64-python-cryptography
+            mingw-w64-ucrt-x86_64-python-cffi
             mingw-w64-ucrt-x86_64-pyinstaller
             mingw-w64-ucrt-x86_64-pyinstaller-hooks-contrib
       - name: Dépendances Python
