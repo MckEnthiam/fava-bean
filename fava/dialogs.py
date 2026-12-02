@@ -1,13 +1,14 @@
 """Fenêtres pour créer / modifier un personnage et le profil utilisateur."""
 
 import copy
+import os
 from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from . import llm
 from .routine import DAYS, Activity, days_label
-from .store import CHARACTERS_DIR, DEFAULT_MODEL, Character, load_texture, new_character_id
+from .store import CHARACTERS_DIR, DEFAULT_MODEL, Character, load_texture, new_character_id, save_api_key
 
 SOUL_TEMPLATE = """Tu es [nom]. Tu n'es pas un assistant : tu discutes comme une vraie personne.
 
@@ -319,7 +320,7 @@ class ProfileDialog:
         profile = window.profile
         self.picker = AvatarPicker(profile.display_name, profile.pfp)
         self.dialog, page, save = _dialog_shell("Mon profil", self.picker, "Enregistrer")
-        self.dialog.set_content_height(460)
+        self.dialog.set_content_height(600)
         save.connect("clicked", self._save)
 
         group = Adw.PreferencesGroup()
@@ -329,14 +330,27 @@ class ProfileDialog:
         group.add(self.name_row)
         page.append(group)
 
+        api = Adw.PreferencesGroup(title="Gemini")
+        self.key_row = Adw.PasswordEntryRow(title="Clé API", text=os.getenv("GEMINI_API_KEY", ""))
+        self.key_row.connect("entry-activated", self._save)
+        api.add(self.key_row)
+        link = Gtk.LinkButton(uri="https://aistudio.google.com/apikey", label="Obtenir une clé (gratuit)",
+                              halign=Gtk.Align.START)
+        api.add(link)
+        page.append(api)
+
     def present(self):
         self.dialog.present(self.window)
 
     def _save(self, *_):
         profile = self.window.profile
         profile.name = self.name_row.get_text().strip()
+        key = self.key_row.get_text().strip()
         try:
             profile.save(new_pfp=self.picker.new_path, remove_pfp=self.picker.removed)
+            if key != os.getenv("GEMINI_API_KEY", ""):
+                save_api_key(key)
+                llm.reset_client()
         except OSError as e:
             self.window.toast(Adw.Toast(title=f"Enregistrement impossible : {e}"))
             return

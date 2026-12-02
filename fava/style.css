@@ -1,14 +1,18 @@
 /* Fava Bean : apparence façon iMessage */
 
-:root {
-  --imsg-blue: #0a84ff;
-  --imsg-grey: #e9e9eb;
+/* Couleurs vérifiées pour la lisibilité (contraste WCAG >= 4.5:1) :
+   blanc sur bulle bleue 5.0:1, texte sur bulle grise > 11:1, textes bleus > 5.3:1 */
+window {
+  --imsg-blue: #0b6bde;        /* fond des bulles envoyées */
+  --imsg-grey: #e9e9eb;        /* fond des bulles reçues */
+  --imsg-blue-text: #0064d2;   /* texte bleu sur le fond de la fenêtre */
+  --soft-opacity: 0.7;         /* textes secondaires : jamais plus pâle */
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --imsg-grey: #3a3a3c;
-  }
+/* Thème sombre : la fenêtre reçoit la classe fb-dark (voir window.py) */
+window.fb-dark {
+  --imsg-grey: #3a3a3c;
+  --imsg-blue-text: #3a9bff;
 }
 
 .chat-messages {
@@ -46,17 +50,17 @@
 }
 
 .bubble.holding {
-  opacity: 0.7;
+  opacity: 0.8;
   transform: scale(0.97);
 }
 
 .bubble.flash,
 .attach-image.flash {
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .dimmed {
-  opacity: 0.2;
+  opacity: 0.3;
 }
 
 .time-separator {
@@ -66,12 +70,12 @@
 
 .receipt,
 .edited-label {
-  font-size: 0.75em;
+  font-size: 0.82em;
   margin: 1px 6px 0 6px;
 }
 
 .edited-label {
-  color: var(--imsg-blue);
+  color: var(--imsg-blue-text);
 }
 
 /* « • • • » quand le perso écrit */
@@ -84,6 +88,34 @@
   font-weight: 900;
   letter-spacing: 1px;
   animation: typing-pulse 0.7s ease-in-out infinite alternate;
+}
+
+/* --- Réactions (tapbacks) */
+.tapback {
+  min-width: 18px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 2px solid @window_bg_color;
+  font-size: 0.85em;
+  background-color: var(--imsg-grey);
+}
+
+.tapback-me {
+  background-color: var(--imsg-blue);
+}
+
+/* --- Liste : brouillon, épingle, recherche */
+.draft-label {
+  color: #c01c28;
+  font-weight: bold;
+}
+
+window.fb-dark .draft-label {
+  color: #ff7b7b;
+}
+
+.sidebar-search {
+  margin: 0 10px 6px 10px;
 }
 
 /* --- Pièces jointes */
@@ -116,7 +148,7 @@
 
 /* --- Réponses (bulle citée estompée + ligne courbe) */
 .bubble.bubble-quote {
-  opacity: 0.5;
+  opacity: var(--soft-opacity);
   font-size: 0.88em;
   padding: 5px 11px;
 }
@@ -124,9 +156,9 @@
 .reply-count {
   min-height: 0;
   padding: 0 8px;
-  font-size: 0.75em;
+  font-size: 0.82em;
   font-weight: bold;
-  color: var(--imsg-blue);
+  color: var(--imsg-blue-text);
 }
 
 .reply-bar {
@@ -134,7 +166,7 @@
 }
 
 .reply-title {
-  color: var(--imsg-blue);
+  color: var(--imsg-blue-text);
 }
 
 /* --- Saisie : [+] ( Message      ⬆ ) */
@@ -184,12 +216,13 @@
   background-color: var(--imsg-blue);
 }
 
-.row-preview {
-  opacity: 0.6;
+.row-preview,
+.soft {
+  opacity: var(--soft-opacity);
 }
 
 .typing-preview {
-  color: var(--imsg-blue);
+  color: var(--imsg-blue-text);
   opacity: 1;
 }
 
@@ -200,7 +233,7 @@
 }
 
 .routine-now {
-  color: var(--imsg-blue);
+  color: var(--imsg-blue-text);
   font-weight: bold;
 }
 

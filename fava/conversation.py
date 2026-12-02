@@ -58,6 +58,7 @@ class Conversation(GObject.Object):
         self.last_error = 0.0
         self._generation = 0  # change à chaque annulation : les réponses en cours sont ignorées
         self._reply_timer = 0
+        self._draft_timer = 0
         self._last_request: tuple[str, str | None] = ("reply", None)
 
     # ------------------------------------------------------------ infos
@@ -89,7 +90,8 @@ class Conversation(GObject.Object):
         return self.history[-1].get("time", 0) if self.history else 0
 
     def pending_user(self) -> bool:
-        return bool(self.history) and self.history[-1]["role"] == "user"
+        # « handled » : le perso a seulement mis une réaction, il n'a rien à répondre
+        return bool(self.history) and self.history[-1]["role"] == "user" and not self.history[-1].get("handled")
 
     def index(self, mid: str) -> int | None:
         return next((i for i, m in enumerate(self.history) if m["id"] == mid), None)
@@ -113,6 +115,10 @@ class Conversation(GObject.Object):
     def close(self) -> None:
         self.closed = True
         self.cancel()
+        if self._draft_timer:
+            GLib.source_remove(self._draft_timer)
+            self._draft_timer = 0
+            self.save_state()
 
     def mark_read(self) -> None:
         if self.unread:
@@ -208,9 +214,17 @@ class Conversation(GObject.Object):
             print(f"[Erreur API] {self.character.name} : {error}")
             self.emit("error", str(error))
             return
+        reaction = getattr(text, "reaction", None)
+        if reaction and kind == "reply":
+            self._react_as_model(next(
+                (m for m in reversed(self.history) if m["role"] == "user"), None), reaction)
         if not text:
+            if reaction and self.history and self.history[-1]["role"] == "user":
+                self.history[-1]["handled"] = True
+                self._save()
             self._done(gen, 0)
             return
+        text = str(text)
         lines = split_lines(text)
         if target is not None:  # régénération : nouvelle version de la dernière réponse
             i = self.index(target)
@@ -256,6 +270,70 @@ class Conversation(GObject.Object):
             GLib.timeout_add(delay + 50, finish)
         else:
             finish()
+
+    # ------------------------------------------------------------ réactions (tapbacks)
+
+    @staticmethod
+    def _last_line(msg: dict) -> int:
+        n = len(msg.get("attachments") or []) + (1 if msg["text"].strip() or not msg.get("attachments") else 0)
+        return max(0, n - 1)
+
+    def _react_as_model(self, msg: dict | None, emoji: str) -> None:
+        if msg is None:
+            return
+        msg.setdefault("reactions", {}).setdefault(str(self._last_line(msg)), {})["model"] = emoji
+        self._save()
+        self.emit("message-changed", msg["id"])
+
+    def react(self, mid: str, line: int, emoji: str) -> None:
+        """Tapback de l'utilisateur sur une bulle ; la même réaction une 2e fois l'enlève."""
+        msg = self.get(mid)
+        if msg is None:
+            return
+        slot = msg.setdefault("reactions", {}).setdefault(str(line), {})
+        if slot.get("user") == emoji:
+            slot.pop("user")
+        else:
+            slot["user"] = emoji
+        if not slot:
+            msg["reactions"].pop(str(line))
+        self._save()
+        self.emit("message-changed", mid)
+
+    # ------------------------------------------------------------ épingle, non-lu, brouillon
+
+    @property
+    def pinned(self) -> bool:
+        return bool(self.state.get("pinned"))
+
+    def set_pinned(self, value: bool) -> None:
+        self.state["pinned"] = value
+        self.save_state()
+        self.emit("meta-changed")
+
+    def mark_unread(self) -> None:
+        self.state["unread"] = max(1, self.unread)
+        self.save_state()
+        self.emit("meta-changed")
+
+    @property
+    def draft(self) -> str:
+        return self.state.get("draft", "")
+
+    def set_draft(self, text: str) -> None:
+        if text == self.draft:
+            return
+        self.state["draft"] = text
+        if self._draft_timer:
+            GLib.source_remove(self._draft_timer)
+
+        def save():
+            self._draft_timer = 0
+            self.save_state()
+            return GLib.SOURCE_REMOVE
+
+        self._draft_timer = GLib.timeout_add(800, save)
+        self.emit("meta-changed")
 
     # ------------------------------------------------------------ versions
 
@@ -310,6 +388,7 @@ class Conversation(GObject.Object):
                 self.emit("messages-removed", removed)
             if msg["role"] == "user":
                 msg["read"] = False
+                msg.pop("handled", None)
                 self.schedule_reply()
         else:
             self._save()
@@ -335,6 +414,7 @@ class Conversation(GObject.Object):
         snapshot = self.remove(ids)
         if self.pending_user():  # revenu à un de ses propres messages : le perso y répond
             self.history[-1]["read"] = False
+            self.history[-1].pop("handled", None)
             self.schedule_reply()
         return snapshot, len(ids)
 

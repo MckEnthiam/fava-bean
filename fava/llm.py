@@ -8,12 +8,20 @@ from dotenv import load_dotenv
 from gi.repository import GLib
 
 from . import routine as rt
-from .store import ROOT, Character
+from .store import ROOT, SECRETS_FILE, Character
 
 load_dotenv(ROOT / ".env")
+load_dotenv(SECRETS_FILE)  # clé saisie dans l'appli (Mon profil)
 
 MAX_MESSAGES = 200  # contexte envoyé au modèle (les plus récents)
 GAP_SECONDS = 30 * 60  # au-delà, on signale au modèle le temps écoulé entre deux messages
+TAPBACKS = ("❤️", "👍", "👎", "😂", "‼️", "❓")
+_REACTION = re.compile(r"^\s*\[\s*r[ée]action\s*:\s*([^\]]{1,8}?)\s*\]\s*$", re.IGNORECASE | re.MULTILINE)
+
+
+class Reply(str):
+    """Texte de la réponse ; .reaction = tapback mis par le perso sur le dernier message de l'autre."""
+    reaction: str | None = None
 
 _client = None
 _client_lock = threading.Lock()
@@ -25,11 +33,23 @@ def _get_client():
         if _client is None:
             key = os.getenv("GEMINI_API_KEY")
             if not key:
-                raise RuntimeError("GEMINI_API_KEY manquante dans le fichier .env")
+                raise RuntimeError("clé API Gemini manquante : ajoute-la dans Mon profil")
             from google import genai
 
             _client = genai.Client(api_key=key)
         return _client
+
+
+def has_api_key() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY"))
+
+
+def reset_client() -> None:
+    """Après un changement de clé API."""
+    global _client, _models_cache
+    with _client_lock:
+        _client = None
+    _models_cache = None
 
 
 def build_system(character: Character, user_name: str) -> str:
@@ -50,9 +70,13 @@ def build_system(character: Character, user_name: str) -> str:
         f"- Ta routine : {rt.describe(character.routine)}.\n"
         f"- En ce moment : {now_doing}.\n"
         "- Les passages entre crochets [ ] dans les messages de l'autre sont du contexte "
-        "(temps écoulé, message auquel il répond, situation). Ce ne sont pas ses mots : "
-        "ne les recopie jamais et n'écris jamais toi-même de crochets.\n"
-        "- Quand l'autre répond à un message précis, réagis à ce message-là."
+        "(temps écoulé, message auquel il répond, réaction, situation). Ce ne sont pas ses mots : "
+        "ne les recopie jamais.\n"
+        "- Quand l'autre répond à un message précis, réagis à ce message-là.\n"
+        "- Comme sur iMessage, tu peux de temps en temps mettre une réaction sur le dernier message "
+        f"de l'autre : écris en toute première ligne [réaction: X] avec X parmi {' '.join(TAPBACKS)}. "
+        "Rarement : environ une fois sur cinq, quand le message le mérite vraiment. Si son message n'appelle pas de réponse (« ok », « mdr »…), tu peux "
+        "aussi juste réagir sans rien écrire d'autre. C'est la seule chose que tu écris entre crochets."
     )
     return system
 
@@ -99,6 +123,7 @@ def _build_contents(history: list[dict], note: str | None):
         msgs = msgs[1:]
     merged: list[list] = []  # [rôle, [str | Part, ...]]
     prev_time = None
+    reactions: list[str] = []  # tapbacks de l'autre sur les messages du perso, signalés au tour suivant
     budget = [_INLINE_MAX]
     for idx, m in enumerate(msgs):
         parts: list = []
@@ -107,6 +132,8 @@ def _build_contents(history: list[dict], note: str | None):
             prefix = []
             if prev_time and t and t - prev_time > GAP_SECONDS:
                 prefix.append(f"[{rt.gap_label(t - prev_time)} plus tard]")
+            prefix += reactions
+            reactions = []
             if rt_ := m.get("reply_to"):
                 whose = "ton message" if rt_.get("role") == "model" else "son propre message"
                 prefix.append(f"[En réponse à {whose} : « {rt_.get('text', '')} »]")
@@ -116,11 +143,18 @@ def _build_contents(history: list[dict], note: str | None):
         if m["text"].strip():
             parts.append(m["text"])
         prev_time = t or prev_time
+        if m["role"] == "model":
+            lines = [l for l in m["text"].splitlines() if l.strip()] or [m["text"]]
+            for line, r in (m.get("reactions") or {}).items():
+                if r.get("user") and int(line) < len(lines):
+                    reactions.append(f"[Réaction {r['user']} à ton message « {lines[int(line)]} »]")
         # Fusionne les messages consécutifs du même rôle (ex : plusieurs envois d'affilée)
         if merged and merged[-1][0] == m["role"]:
             merged[-1][1] += parts
         else:
             merged.append([m["role"], parts])
+    if reactions:
+        merged.append(["user", reactions])
     if note:
         if merged and merged[-1][0] == "user":
             merged[-1][1].append(note)
@@ -205,7 +239,11 @@ def request_reply(character: Character, history: list[dict], user_name: str, cal
                 contents=contents,
                 config=types.GenerateContentConfig(system_instruction=system),
             )
-            GLib.idle_add(done, _clean(resp.text or ""), None)
+            raw = resp.text or ""
+            found = _REACTION.search(raw)
+            reply = Reply(_clean(_REACTION.sub("", raw)))
+            reply.reaction = found.group(1).strip() if found else None
+            GLib.idle_add(done, reply, None)
         except Exception as e:  # noqa: BLE001 — toute erreur est affichée à l'utilisateur
             GLib.idle_add(done, None, e)
 

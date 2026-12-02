@@ -16,6 +16,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk, Pango
 
 from . import routine as rt
 from .conversation import Conversation, burst_delays, split_lines
+from .llm import TAPBACKS
 from .store import ATTACH_DIR, attachment_label, attachment_path, import_attachment, is_image, load_texture
 
 CLUSTER_SECONDS = 90  # messages du même côté plus rapprochés que ça : même groupe de bulles
@@ -64,6 +65,23 @@ def _element_text(kind: str, value) -> str:
     return attachment_label(value) if kind == "att" else value
 
 
+class FixedPicture(Gtk.Picture):
+    """Image affichée à une taille donnée (Gtk.Picture demande sinon la taille réelle du fichier)."""
+
+    def __init__(self, paintable, width: int, height: int):
+        super().__init__(paintable=paintable, content_fit=Gtk.ContentFit.COVER)
+        self._size = (width, height)
+
+    def do_measure(self, orientation, for_size):
+        s = self._size[0] if orientation == Gtk.Orientation.HORIZONTAL else self._size[1]
+        return s, s, -1, -1
+
+
+def sidebar_button() -> Gtk.ToggleButton:
+    return Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text="Discussions (F9)",
+                            action_name="win.toggle-sidebar")
+
+
 def _open_file(widget: Gtk.Widget, path: Path) -> None:
     Gtk.FileLauncher(file=Gio.File.new_for_path(str(path))).launch(widget.get_root(), None, None)
 
@@ -93,6 +111,7 @@ class ChatView(Adw.Bin):
             ("edit-msg", self._on_edit_msg, "s"),
             ("rewind", self._on_rewind, "s"),
             ("delete-msg", self._on_delete_msg, "s"),
+            ("react", self._on_react, "s"),
         ):
             a = Gio.SimpleAction.new(name, GLib.VariantType.new(param) if param else None)
             a.connect("activate", cb)
@@ -102,7 +121,7 @@ class ChatView(Adw.Bin):
         # --- En-tête : photo + nom (+ statut s'il écrit ou est absent) ; clic = routine
         self.header_avatar = Adw.Avatar(size=32, show_initials=True)
         self.header_name = _label("", "heading", xalign=0)
-        self.header_status = _label("", "caption", "dim-label", xalign=0)
+        self.header_status = _label("", "caption", "soft", xalign=0)
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         names.append(self.header_name)
         names.append(self.header_status)
@@ -117,6 +136,7 @@ class ChatView(Adw.Bin):
         menu.append("Modifier le personnage", "chat.edit")
         menu.append("Effacer la conversation", "chat.clear")
         header = Adw.HeaderBar(title_widget=title_btn)
+        header.pack_start(sidebar_button())
         header.pack_end(Gtk.MenuButton(icon_name="help-about-symbolic", menu_model=menu))
 
         # --- Messages + bulle « • • • »
@@ -163,7 +183,8 @@ class ChatView(Adw.Bin):
         attach.connect("clicked", lambda *_: self._choose_files())
         self.entry = Gtk.Entry(hexpand=True, placeholder_text="Message", has_frame=False)
         self.entry.connect("activate", lambda *_: self._send())
-        self.entry.connect("changed", lambda *_: self._update_send())
+        self.entry.set_text(conv.draft)
+        self.entry.connect("changed", lambda *_: (self._update_send(), self.conv.set_draft(self.entry.get_text())))
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._on_entry_key)
         self.entry.add_controller(keys)
@@ -235,11 +256,11 @@ class ChatView(Adw.Bin):
         box.append(_label("Routine", "heading", xalign=0))
         cur = self.conv.activity()
         if not c.routine:
-            box.append(_label("Toujours disponible", "dim-label", xalign=0))
+            box.append(_label("Toujours disponible", "soft", xalign=0))
         grid = Gtk.Grid(column_spacing=12, row_spacing=4)
         for r, a in enumerate(c.routine):
             cells = (_label(a.hours_label, "numeric", xalign=0), _label(a.name, xalign=0, hexpand=True, wrap=True),
-                     _label(a.days_label, "dim-label", "caption", xalign=1))
+                     _label(a.days_label, "soft", "caption", xalign=1))
             for col, w in enumerate(cells):
                 if cur is not None and cur[0] is a:
                     w.add_css_class("routine-now")
@@ -315,7 +336,7 @@ class ChatView(Adw.Bin):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         new_moment = prev is None or t - prev.get("time", t) > SEPARATOR_SECONDS
         if new_moment:
-            outer.append(_label(_day_time(t), "caption", "dim-label", "time-separator"))
+            outer.append(_label(_day_time(t), "caption", "soft", "time-separator"))
         elif prev["role"] != msg["role"] or t - prev.get("time", t) > CLUSTER_SECONDS:
             outer.set_margin_top(10)
         ends_cluster = (nxt is None or nxt["role"] != msg["role"]
@@ -339,7 +360,8 @@ class ChatView(Adw.Bin):
                 self._attach_menu(w, mid, n)
                 if self._reply_to and (self._reply_to["id"], self._reply_to["line"]) != (mid, n):
                     w.add_css_class("dimmed")
-                column.append(self._threaded(msg["reply_to"], w) if n == 0 and msg.get("reply_to") else w)
+                shown = self._with_reactions(w, (msg.get("reactions") or {}).get(str(n)), is_me, align)
+                column.append(self._threaded(msg["reply_to"], shown) if n == 0 and msg.get("reply_to") else shown)
                 bubbles.append(w)
                 self._bubbles[(mid, n)] = w
                 if n in replies:
@@ -350,7 +372,7 @@ class ChatView(Adw.Bin):
             read_at = msg.get("read_at")
             column.append(_label(f"Lu à {datetime.fromtimestamp(read_at):%H:%M}" if read_at
                                  else ("Lu" if msg.get("read") else "Distribué"),
-                                 "caption", "dim-label", "receipt", halign=Gtk.Align.END))
+                                 "caption", "soft", "receipt", halign=Gtk.Align.END))
         outer.append(column)
 
         if bin_.get_child() is not None:
@@ -361,6 +383,24 @@ class ChatView(Adw.Bin):
             for b in bubbles[1:]:
                 b.set_visible(False)
             self._reveal(bubbles[1:], burst_delays([getattr(b, "get_label", lambda: "")() for b in bubbles]))
+
+    @staticmethod
+    def _with_reactions(bubble: Gtk.Widget, reactions: dict | None, is_me: bool, align: Gtk.Align) -> Gtk.Widget:
+        """Tapbacks en pastille sur le coin haut de la bulle (côté opposé à l'expéditeur, comme iMessage)."""
+        if not reactions:
+            return bubble
+        overlay = Gtk.Overlay(child=bubble, halign=align)
+        bubble.set_margin_top(14)
+        (bubble.set_margin_start if is_me else bubble.set_margin_end)(20)
+        badges = Gtk.Box(spacing=2, halign=Gtk.Align.START if is_me else Gtk.Align.END, valign=Gtk.Align.START)
+        for who in ("user", "model"):
+            if emoji := reactions.get(who):
+                b = _label(emoji, "tapback", "tapback-me" if who == "user" else "tapback-them",
+                           tooltip_text="Toi" if who == "user" else None)
+                badges.append(b)
+        overlay.add_overlay(badges)
+        overlay.set_measure_overlay(badges, True)
+        return overlay
 
     def _reveal(self, bubbles: list[Gtk.Widget], delays: list[int]) -> None:
         if not bubbles:
@@ -379,9 +419,7 @@ class ChatView(Adw.Bin):
         if texture is not None:
             w, h = texture.get_width(), texture.get_height()
             scale = min(260 / w, 300 / h, 1)
-            pic = Gtk.Picture.new_for_paintable(texture)
-            pic.set_content_fit(Gtk.ContentFit.COVER)
-            pic.set_size_request(max(60, int(w * scale)), max(60, int(h * scale)))
+            pic = FixedPicture(texture, max(60, int(w * scale)), max(60, int(h * scale)))
             box = Gtk.Box(halign=align, overflow=Gtk.Overflow.HIDDEN)
             box.add_css_class("attach-image")
             box.append(pic)
@@ -393,7 +431,7 @@ class ChatView(Adw.Bin):
             texts.append(_label(att.get("name", "Fichier"), xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE,
                                 max_width_chars=28))
             texts.append(_label(_size(att.get("size", 0)) if path.exists() else "Introuvable",
-                                "caption", "dim-label", xalign=0))
+                                "caption", "soft", xalign=0))
             box = Gtk.Box(spacing=10, halign=align)
             box.add_css_class("bubble")
             box.add_css_class("bubble-them")
@@ -520,6 +558,11 @@ class ChatView(Adw.Bin):
             return it
 
         bubble_target = f"{msg['id']}|{line}"
+        tapbacks = Gio.Menu()
+        for emoji in TAPBACKS:
+            tapbacks.append_item(item(emoji, "chat.react", f"{bubble_target}|{emoji}"))
+        tapback_section = Gio.MenuItem.new_section(None, tapbacks)
+        tapback_section.set_attribute_value("display-hint", GLib.Variant.new_string("horizontal-buttons"))
         main = Gio.Menu()
         main.append_item(item("Répondre", "chat.reply", bubble_target))
         if kind == "att":
@@ -542,6 +585,7 @@ class ChatView(Adw.Bin):
         danger = Gio.Menu()
         danger.append_item(item("Supprimer", "chat.delete-msg", msg["id"]))
         menu = Gio.Menu()
+        menu.append_item(tapback_section)
         menu.append_section(None, main)
         menu.append_section(None, danger)
         return menu
@@ -670,10 +714,8 @@ class ChatView(Adw.Bin):
         for p in self._pending:
             texture = load_texture(p) if (Gio.content_type_guess(p.name, None)[0] or "").startswith("image/") else None
             if texture is not None:
-                pic = Gtk.Picture.new_for_paintable(texture)
-                pic.set_content_fit(Gtk.ContentFit.COVER)
-                pic.set_size_request(64, 64)
-                thumb = Gtk.Box(overflow=Gtk.Overflow.HIDDEN)
+                pic = FixedPicture(texture, 64, 64)
+                thumb = Gtk.Box(overflow=Gtk.Overflow.HIDDEN, valign=Gtk.Align.END)
                 thumb.add_css_class("tray-thumb")
                 thumb.append(pic)
             else:
@@ -789,6 +831,10 @@ class ChatView(Adw.Bin):
             clip.set_content(Gdk.ContentProvider.new_for_bytes("text/plain;charset=utf-8",
                                                                GLib.Bytes.new(value.encode())))
         self.window.toast(Adw.Toast(title="Copié", timeout=2))
+
+    def _on_react(self, _action, param) -> None:
+        mid, line, emoji = param.get_string().split("|", 2)
+        self.conv.react(mid, int(line), emoji)
 
     def _on_open(self, _action, param) -> None:
         if (parsed := self._parse_bubble(param)) and parsed[3] is not None:

@@ -5,6 +5,7 @@ Seuls les centres d'intérêt du perso (ex : « jeux de combat ») partent dans 
 
 import email.utils
 import random
+import ssl
 import threading
 import time
 import urllib.parse
@@ -17,11 +18,20 @@ MAX_AGE_DAYS = 7
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) FavaBean"
 
 
+def _ssl_context() -> ssl.SSLContext:
+    try:  # certificats fournis avec l'appli (version Windows empaquetée)
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def _fetch(query: str) -> list[dict]:
     q = urllib.parse.quote(f"{query} when:{MAX_AGE_DAYS}d")
     url = f"https://news.google.com/rss/search?q={q}&hl=fr&gl=FR&ceid=FR:fr"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=15, context=_ssl_context()) as resp:
         root = ET.fromstring(resp.read())
     items = []
     for it in root.findall("./channel/item"):

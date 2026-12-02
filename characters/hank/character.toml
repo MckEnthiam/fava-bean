@@ -7,14 +7,8 @@ relance_hours = 24
 interests = ["chevaux", "ranch", "western", "rodéo"]
 
 [[routine]]
-name = "Dort"
-start = "21:30"
-end = "05:30"
-days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
-
-[[routine]]
 name = "Au ranch"
-start = "06:00"
+start = "10:00"
 end = "12:00"
 days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
 
@@ -22,4 +16,10 @@ days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
 name = "En selle avec Biscuit"
 start = "14:00"
 end = "18:00"
+days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
+
+[[routine]]
+name = "Dort"
+start = "21:30"
+end = "05:30"
 days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]

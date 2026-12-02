@@ -2,6 +2,8 @@
 
 import json
 import mimetypes
+import os
+import sys
 import re
 import shutil
 import time
@@ -18,9 +20,15 @@ from gi.repository import Gdk, GLib  # noqa: E402
 
 from .routine import DAYS, Activity, parse_time  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
-CHARACTERS_DIR = ROOT / "characters"
-DATA_DIR = Path(GLib.get_user_data_dir()) / "fava-bean"
+# Fichiers de l'appli (code, sons, persos fournis). Dans la version Windows (PyInstaller) : sys._MEIPASS.
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+DATA_DIR = Path(GLib.get_user_data_dir()) / "fava-bean"  # Linux : ~/.local/share, Windows : AppData\Local
+# Appli installée (Windows, ou install.sh sous Linux) : les persos sont copiés dans les données de
+# l'utilisateur pour être modifiables. Depuis le dossier du projet : on modifie characters/ directement.
+INSTALLED = hasattr(sys, "_MEIPASS") or (ROOT / "INSTALLED").exists()
+BUNDLED_CHARACTERS = ROOT / "characters"
+CHARACTERS_DIR = DATA_DIR / "characters" if INSTALLED else BUNDLED_CHARACTERS
+SECRETS_FILE = DATA_DIR / "secrets.env"
 CHATS_DIR = DATA_DIR / "chats"
 STATE_DIR = DATA_DIR / "state"
 ATTACH_DIR = DATA_DIR / "attachments"
@@ -180,7 +188,9 @@ def load_character(folder: Path) -> Character | None:
 
 
 def load_characters() -> list[Character]:
-    CHARACTERS_DIR.mkdir(exist_ok=True)
+    if INSTALLED and not CHARACTERS_DIR.exists() and BUNDLED_CHARACTERS.is_dir():
+        shutil.copytree(BUNDLED_CHARACTERS, CHARACTERS_DIR)  # premier lancement : persos fournis
+    CHARACTERS_DIR.mkdir(parents=True, exist_ok=True)
     chars = [c for d in CHARACTERS_DIR.iterdir() if d.is_dir() and (c := load_character(d))]
     return sorted(chars, key=lambda c: c.name.casefold())
 
@@ -269,6 +279,7 @@ def make_message(role: str, text: str) -> dict:
 class Profile:
     name: str = ""
     background: bool = False  # rester actif quand on ferme la fenêtre
+    sound: bool = True        # son à la réception d'un message
 
     @property
     def pfp(self) -> Path | None:
@@ -280,7 +291,7 @@ class Profile:
 
     def save(self, new_pfp: Path | None = None, remove_pfp: bool = False) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        _write_atomic(PROFILE_FILE, json.dumps({"name": self.name, "background": self.background},
+        _write_atomic(PROFILE_FILE, json.dumps({"name": self.name, "background": self.background, "sound": self.sound},
                                                ensure_ascii=False))
         if remove_pfp:
             _set_pfp(DATA_DIR, None)
@@ -292,4 +303,18 @@ def load_profile() -> Profile:
     data = _load_json(PROFILE_FILE, {})
     if not isinstance(data, dict):
         data = {}
-    return Profile(name=str(data.get("name", "")), background=bool(data.get("background", False)))
+    return Profile(name=str(data.get("name", "")), background=bool(data.get("background", False)),
+                   sound=bool(data.get("sound", True)))
+
+
+# ------------------------------------------------------------ clé API
+
+def save_api_key(key: str) -> None:
+    """Clé Gemini gardée dans les données de l'utilisateur (lisible par lui seul)."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _write_atomic(SECRETS_FILE, f"GEMINI_API_KEY={key}\n")
+    try:
+        os.chmod(SECRETS_FILE, 0o600)
+    except OSError:
+        pass
+    os.environ["GEMINI_API_KEY"] = key
