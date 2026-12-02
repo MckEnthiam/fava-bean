@@ -212,7 +212,7 @@ class FavaBeanApp(Adw.Application):
         Adw.AboutDialog(
             application_name="Fava Bean",
             application_icon=APP_ID,
-            version="0.4.0",
+            version="0.4.1",
             comments="Discute avec des personnages qui ont chacun leur soul et leur routine.",
         ).present(self.get_active_window())
 

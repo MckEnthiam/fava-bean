@@ -29,7 +29,7 @@ et crée une release pour chacun (`.github/workflows/release.yml`).
 
 Un dossier par personnage dans `characters/` :
 
-    characters/ethiam/
+    characters/mochi/
       soul.md          # le texte qui dicte le comportement (system prompt)
       character.toml   # name, description, model, surnom, relance_hours, interests, [[routine]]
       pfp.png          # photo de profil (optionnelle : .png .jpg .webp .gif)
