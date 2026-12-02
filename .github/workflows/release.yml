@@ -12,6 +12,9 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
   linux:
     if: github.event_name == 'workflow_dispatch' || endsWith(github.ref_name, '-linux')
