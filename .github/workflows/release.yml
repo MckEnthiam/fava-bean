@@ -214,17 +214,18 @@ jobs:
             adb shell input text "salut%sca%sva"
             sleep 1
             adb exec-out screencap -p > screens/4-saisie.png
-            adb shell input tap 1005 2262
+            adb shell input tap 1000 1420
             sleep 4
             adb exec-out screencap -p > screens/4b-envoye.png
             adb shell input keyevent KEYCODE_BACK
-            sleep 1
-            adb shell input swipe 950 2060 950 2060 900
+            sleep 2
+            adb exec-out screencap -p > screens/4b2-sans-clavier.png
+            adb shell input swipe 960 2075 960 2075 900
             sleep 2
             adb exec-out screencap -p > screens/4c-appui-long.png
-            adb shell input keyevent KEYCODE_BACK
-            sleep 1
-            adb shell input swipe 700 2060 1000 2060 400
+            adb shell input tap 540 300
+            sleep 2
+            adb shell input swipe 700 2075 1050 2075 500
             sleep 2
             adb exec-out screencap -p > screens/4d-swipe-repondre.png
             adb shell cmd uimode night yes
