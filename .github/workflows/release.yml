@@ -175,3 +175,49 @@ jobs:
 
           Android 8 ou plus récent.
           NOTES
+
+  android-test:
+    # Installe l'APK sur un téléphone émulé, l'ouvre et prend des captures (artefact « android-screens »)
+    needs: android
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: apk }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: |
+            adb install -r apk/*.apk
+            adb shell pm grant io.github.favabean android.permission.POST_NOTIFICATIONS
+            mkdir -p screens
+            adb logcat -c
+            adb shell am start -n io.github.favabean/.MainActivity
+            sleep 8
+            adb exec-out screencap -p > screens/1-cle.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            adb exec-out screencap -p > screens/2-liste.png
+            adb shell am start -n io.github.favabean/.MainActivity --es chat mochi
+            sleep 4
+            adb exec-out screencap -p > screens/3-chat.png
+            adb shell input text "salut"
+            sleep 2
+            adb exec-out screencap -p > screens/4-saisie.png
+            adb shell cmd uimode night yes
+            sleep 4
+            adb exec-out screencap -p > screens/5-sombre.png
+            adb logcat -d > screens/logcat.txt
+            adb logcat -d -b crash > screens/crash.txt
+            ! grep -q "FATAL EXCEPTION" screens/logcat.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-screens, path: screens }
