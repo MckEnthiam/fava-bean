@@ -104,7 +104,7 @@ object Gemini {
                     prefix += "[En réponse à $whose : « ${it.text} »]"
                 }
                 if (prefix.isNotEmpty()) parts += prefix.joinToString(" ")
-                parts += attachmentParts(m, idx >= msgs.size - INLINE_LAST, budget)
+                parts.addAll(attachmentParts(m, idx >= msgs.size - INLINE_LAST, budget))
             }
             if (m.text.isNotBlank()) parts += m.text
             prevTime = m.time
@@ -116,7 +116,7 @@ object Gemini {
                     if (e != null && i != null && i < lines.size) reactions += "[Réaction $e à ton message « ${lines[i]} »]"
                 }
             }
-            if (merged.isNotEmpty() && merged.last().first == m.role) merged.last().second += parts
+            if (merged.isNotEmpty() && merged.last().first == m.role) merged.last().second.addAll(parts)
             else merged += m.role to parts
         }
         if (reactions.isNotEmpty()) merged += "user" to reactions.toMutableList<Any>()
