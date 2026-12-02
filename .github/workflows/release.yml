@@ -1,13 +1,20 @@
 # Construit les versions installables.
 #  - tag « vX.Y.Z-linux »   -> release Linux  (archive + install.sh)
 #  - tag « vX.Y.Z-windows » -> release Windows (installateur .exe)
+#  - tag « vX.Y.Z-android » -> release Android (APK)
 #  - lancement manuel       -> les deux, en artefacts (sans release)
 name: Release
 
 on:
   push:
-    tags: ["v*-linux", "v*-windows"]
+    tags: ["v*-linux", "v*-windows", "v*-android"]
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Version à construire"
+        type: choice
+        options: [all, linux, windows, android]
+        default: all
 
 permissions:
   contents: write
@@ -17,7 +24,7 @@ concurrency:
 
 jobs:
   linux:
-    if: github.event_name == 'workflow_dispatch' || endsWith(github.ref_name, '-linux')
+    if: (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'linux')) || endsWith(github.ref_name, '-linux')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +56,7 @@ jobs:
           NOTES
 
   windows:
-    if: github.event_name == 'workflow_dispatch' || endsWith(github.ref_name, '-windows')
+    if: (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'windows')) || endsWith(github.ref_name, '-windows')
     runs-on: windows-latest
     defaults:
       run:
@@ -118,3 +125,53 @@ jobs:
           Tes conversations sont dans ``%LOCALAPPDATA%\fava-bean``.
           "@
           gh release create "$env:GITHUB_REF_NAME" $exe.FullName --title "Fava Bean $env:VERSION — Windows" --notes $notes
+
+  android:
+    if: (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'android')) || endsWith(github.ref_name, '-android')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            # Pas de clé enregistrée : clé jetable (l'APK s'installe, mais les mises à jour demanderont de désinstaller)
+            echo "::warning::Secret ANDROID_KEYSTORE_B64 absent : APK signé avec une clé temporaire"
+            PW=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storetype PKCS12 -alias favabean -keyalg RSA \
+              -keysize 2048 -validity 36500 -storepass "$PW" -keypass "$PW" -dname "CN=Fava Bean"
+            echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: APK
+        working-directory: android
+        run: |
+          VERSION="${GITHUB_REF_NAME%-android}"; VERSION="${VERSION#v}"
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && VERSION=0.0.0-dev
+          export VERSION_NAME="$VERSION" VERSION_CODE="${{ github.run_number }}"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../dist && cp app/build/outputs/apk/release/app-release.apk "../dist/FavaBean-$VERSION.apk"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: "dist/*.apk" }
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Fava Bean $VERSION — Android" --notes-file - <<'NOTES'
+          ## Installer
+          1. Sur ton téléphone, télécharge le fichier `.apk` ci-dessous et ouvre-le.
+          2. Android demande d'autoriser l'installation depuis ton navigateur : accepte.
+          3. Ouvre **Fava Bean**, autorise les notifications, puis mets ta clé Gemini dans ton profil.
+
+          Android 8 ou plus récent.
+          NOTES
