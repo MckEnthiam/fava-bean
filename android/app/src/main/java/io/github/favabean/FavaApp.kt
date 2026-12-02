@@ -39,7 +39,7 @@ class FavaApp : Application() {
         val chars = Store.loadCharacters().associateBy { it.id }
         convs.keys.filter { it !in chars }.forEach { convs.remove(it)?.close() }
         for ((id, c) in chars) {
-            convs[id]?.setCharacter(c) ?: run { convs[id] = Conversation(this, c) }
+            convs[id]?.updateCharacter(c) ?: run { convs[id] = Conversation(this, c) }
         }
     }
 

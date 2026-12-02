@@ -82,7 +82,7 @@ class Conversation(private val app: FavaApp, character: Character) {
         Store.saveState(id, state)
     }
 
-    fun setCharacter(c: Character) {
+    fun updateCharacter(c: Character) {
         character = c
     }
 
