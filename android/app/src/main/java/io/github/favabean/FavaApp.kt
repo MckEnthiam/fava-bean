@@ -24,6 +24,8 @@ class FavaApp : Application() {
     /** Conversation affichée à l'écran (null : liste, autre écran, ou appli en arrière-plan). */
     var viewing by mutableStateOf<String?>(null)
     var foreground by mutableStateOf(false)
+    /** La demande de clé API n'est montrée qu'une fois par lancement. */
+    var askedKey = false
     /** Dernière erreur d'API à montrer (snackbar) : perso + message. */
     var error by mutableStateOf<Pair<Conversation, String>?>(null)
 

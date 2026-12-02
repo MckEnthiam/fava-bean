@@ -56,7 +56,11 @@ fun FavaTheme(content: @Composable () -> Unit) {
         surfaceContainer = Color(0xFFF2F2F7), surfaceContainerHigh = Color(0xFFE9E9EB), surfaceContainerLow = Color(0xFFF7F7FA),
     )
     androidx.compose.runtime.CompositionLocalProvider(LocalChatColors provides if (dark) Dark else Light) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            // Couleur de texte par défaut lisible sur le fond (sinon noir sur noir en thème sombre)
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 

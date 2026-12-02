@@ -203,10 +203,9 @@ private fun ConversationRow(app: FavaApp, conv: Conversation, match: String?, on
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(conv.character.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (conv.pinned) Icon(Icons.Default.PushPin, "Épinglée", tint = colors.soft,
-                            modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                        Spacer(Modifier.weight(1f))
+                            modifier = Modifier.padding(horizontal = 4.dp).size(14.dp))
                         Text(shortTime(conv.lastTime()), color = colors.soft, fontSize = 15.sp)
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.soft, modifier = Modifier.size(18.dp))
                     }

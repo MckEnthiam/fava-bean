@@ -102,7 +102,8 @@ class MainActivity : ComponentActivity() {
         val screen = stack.last()
         LaunchedEffect(screen) { app.viewing = (screen as? Screen.Chat)?.id }
         BackHandler(enabled = stack.size > 1) { pop() }
-        var askKey by remember { mutableStateOf(Store.apiKey.isBlank()) }
+        var askKey by remember { mutableStateOf(Store.apiKey.isBlank() && !app.askedKey) }
+        LaunchedEffect(Unit) { app.askedKey = true }
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             AnimatedContent(
